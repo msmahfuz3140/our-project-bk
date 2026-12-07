@@ -104,20 +104,8 @@ export async function requireAuth(
       return;
     }
 
-    if (user.email && !user.isEmailVerified) {
-      next(
-        new ApiError(
-          403,
-          'Please verify your email address before accessing your account.',
-          'EMAIL_NOT_VERIFIED',
-          { target: user.email, purpose: 'REGISTRATION' }
-        )
-      );
-      return;
-    }
-
     if (!user.isActive) {
-      next(ApiError.forbidden('This account is not active. Please verify your email or contact support.'));
+      next(ApiError.forbidden('This account is not active. Please contact support.'));
       return;
     }
 

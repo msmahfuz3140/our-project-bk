@@ -45,7 +45,7 @@ export function getBetterAuth(): any {
     },
     emailAndPassword: {
       enabled: false,
-      requireEmailVerification: true
+      requireEmailVerification: false
     },
     plugins: [
       bearer()

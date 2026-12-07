@@ -118,8 +118,7 @@ export class AuthService {
       referrer.isActive &&
       referrer.accountStatus === AccountStatus.ACTIVE &&
       referrer.referralEligible !== false &&
-      [UserRole.USER, UserRole.MODERATOR, UserRole.SUPER_ADMIN].includes(referrer.role) &&
-      (!referrer.email || referrer.isEmailVerified)
+      [UserRole.USER, UserRole.MODERATOR, UserRole.SUPER_ADMIN].includes(referrer.role)
     );
 
     if (!referrer || !eligible) {
@@ -275,9 +274,10 @@ export class AuthService {
         phone: normalizedPhone,
         passwordHash,
         role: UserRole.USER,
-        isEmailVerified: false,
+        isEmailVerified: true,
+        emailVerifiedAt: new Date(),
         isPhoneVerified: false,
-        isActive: false,
+        isActive: true,
         referralCode: newReferralCode,
         referredBy: new mongoose.Types.ObjectId(referrer._id),
         referredAt: new Date(),
@@ -305,22 +305,6 @@ export class AuthService {
       }
     }).catch((error) => logger.error('Failed to log referral attribution audit', error));
 
-    // Issue the verification OTP only after the account and permanent referral
-    // relationship exist, so there is no window where an account lacks a code.
-    const otp = await this.createOtpRecord({
-      target: normalizedEmail,
-      purpose: OtpPurpose.REGISTRATION,
-      ip
-    });
-    const delivery = await this.deliverEmailOtp({
-      to: normalizedEmail,
-      name: user.name,
-      rawOtp: otp.rawOtp,
-      purpose: OtpPurpose.REGISTRATION,
-      recordId: otp.recordId,
-      userId: user._id.toString()
-    });
-
     await this.logSecurityEvent({
       userId: user._id,
       email: user.email,
@@ -331,7 +315,7 @@ export class AuthService {
       metadata: {
         referralApplied: true,
         referrerId: referrer._id.toString(),
-        requiresVerification: true
+        requiresVerification: false
       }
     });
 
@@ -339,12 +323,12 @@ export class AuthService {
     memoryCache.del(cacheKeys.adminSystemHealth);
     memoryCache.del(cacheKeys.adminUserSummary);
 
+    const token = signAccessToken(user._id.toString());
+
     return {
       user: this.mapToAuthUser(user, false),
-      requiresVerification: true,
-      verificationTarget: normalizedEmail,
-      verificationPurpose: OtpPurpose.REGISTRATION,
-      emailDeliveryPending: delivery.pending
+      token,
+      requiresVerification: false
     };
   }
 
@@ -415,10 +399,7 @@ export class AuthService {
       );
     }
 
-    // Email verification is mandatory before normal account access. No
-    // auto-verification shortcut is allowed here.
-    const requiresEmailVerification = Boolean(user.email) && !user.isEmailVerified;
-    if (requiresEmailVerification || !user.isActive) {
+    if (!user.isActive) {
       await this.logSecurityEvent({
         userId: user._id,
         email: user.email,
@@ -426,17 +407,9 @@ export class AuthService {
         success: false,
         ip,
         userAgent,
-        metadata: { reason: 'EMAIL_NOT_VERIFIED' }
+        metadata: { reason: 'ACCOUNT_INACTIVE' }
       });
-      throw new ApiError(
-        403,
-        'Please verify your email address before signing in.',
-        'EMAIL_NOT_VERIFIED',
-        {
-          target: user.email,
-          purpose: OtpPurpose.REGISTRATION
-        }
-      );
+      throw ApiError.forbidden('This account is not active. Please contact support.');
     }
 
     // Ensure every active account has a usable referral code. Older admin

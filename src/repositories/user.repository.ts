@@ -49,6 +49,7 @@ export class UserRepository {
     passwordHash: string;
     role?: UserRole;
     isEmailVerified?: boolean;
+    emailVerifiedAt?: Date;
     isPhoneVerified?: boolean;
     isActive?: boolean;
     referralCode?: string;
