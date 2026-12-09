@@ -74,21 +74,22 @@ async function runAuthTests() {
     assert(invalidPhoneFailed, 'Rejects invalid phone number strings with validation error');
 
     // -------------------------------------------------------------
-    // TEST 2: Email Registration (mandatory referral + verification)
+    // TEST 2: Email Registration (optional referral + verification)
     // -------------------------------------------------------------
     console.log('\n[Suite 2: Email Registration Flow]');
 
-    let missingReferralBlocked = false;
-    try {
-      await authService.register({
-        name: 'No Referral User',
-        email: 'no.referral@example.com',
-        password: 'StrongPassword123!'
-      } as any);
-    } catch (err: any) {
-      missingReferralBlocked = err?.code === 'REFERRAL_REQUIRED' || err?.statusCode === 400;
-    }
-    assert(missingReferralBlocked, 'Registration without a referral code is rejected');
+    const noReferralRes = await authService.register({
+      name: 'No Referral User',
+      email: 'no.referral@example.com',
+      password: 'StrongPassword123!'
+    } as any);
+    assert(
+      noReferralRes.user.email === 'no.referral@example.com',
+      'Registration without a referral code succeeds'
+    );
+    const noReferralUser = await UserModel.findOne({ email: 'no.referral@example.com' });
+    assert(noReferralUser !== null, 'Account without a referral code is created');
+    assert(!noReferralUser?.referredBy, 'Account without a referral code has no referrer');
 
     let invalidReferralBlocked = false;
     try {

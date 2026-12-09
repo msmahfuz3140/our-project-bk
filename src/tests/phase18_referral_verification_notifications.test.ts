@@ -133,22 +133,19 @@ async function run() {
     referralCommissionType: 'LIFETIME'
   });
 
-  console.log('\n[1. Mandatory referral validation before account creation]');
-  let missingReferral = false;
-  try {
-    await authService.register({
-      name: 'No Code',
-      email: 'phase18.no-code@example.com',
-      password: 'StrongPassword123!'
-    } as any);
-  } catch (error: any) {
-    missingReferral = error?.code === 'REFERRAL_REQUIRED';
-  }
-  assert(missingReferral, 'registration without referral code is rejected');
+  console.log('\n[1. Optional referral validation before account creation]');
+  const missingReferralRes = await authService.register({
+    name: 'No Code',
+    email: 'phase18.no-code@example.com',
+    password: 'StrongPassword123!'
+  } as any);
   assert(
-    (await UserModel.countDocuments({ email: 'phase18.no-code@example.com' })) === 0,
-    'missing-code account is not created'
+    missingReferralRes.user.email === 'phase18.no-code@example.com',
+    'registration without a referral code succeeds'
   );
+  const noCodeUser = await UserModel.findOne({ email: 'phase18.no-code@example.com' });
+  assert(noCodeUser !== null, 'missing-code account is created');
+  assert(!noCodeUser?.referredBy, 'missing-code account has no referrer');
 
   let invalidReferral = false;
   try {

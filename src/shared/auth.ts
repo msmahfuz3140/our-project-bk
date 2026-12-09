@@ -6,12 +6,22 @@ export const RegisterSchema = z.object({
   email: z.string().email('Invalid email address format'),
   phone: z.string().optional(),
   password: z.string().min(8, 'Password must be at least 8 characters long'),
-  referralCode: z
-    .string()
-    .trim()
-    .min(3, 'Please enter a valid referral code.')
-    .max(64, 'Please enter a valid referral code.')
-    .transform((value) => value.toUpperCase()),
+  // Referral codes are optional: accounts can be created without an
+  // attribution. When a code is supplied it is normalised and validated
+  // before any account is created.
+  referralCode: z.preprocess(
+    (value) => {
+      if (typeof value !== 'string') return undefined;
+      const trimmed = value.trim();
+      return trimmed === '' ? undefined : trimmed;
+    },
+    z
+      .string()
+      .min(3, 'Please enter a valid referral code.')
+      .max(64, 'Please enter a valid referral code.')
+      .transform((value) => value.toUpperCase())
+      .optional()
+  ),
   turnstileToken: z.string().optional()
 });
 

@@ -252,7 +252,7 @@ The script creates the `SUPER_ADMIN` accounts using `INITIAL_ADMIN_PASSWORD` fro
 
 ## 🤝 Moderator Referral System (Non-Custodial)
 
-- **Attribution**: Users registering with a referral code (e.g. `MOD123`) have their `referredBy` field permanently linked.
+- **Attribution**: A referral code is optional at registration. Users who supply one (e.g. `MOD123`) have their `referredBy` field permanently linked; registrations without a code are created unattributed.
 - **Commission**: When a referred user completes a subscription purchase, the moderator is automatically credited **50% of the net transaction** on an internal accounting ledger.
 - **Strict Non-Custodial Architecture**:
   - The platform **does not hold user custodial crypto balances** and **has NO on-platform withdrawal feature**.

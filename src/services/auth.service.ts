@@ -229,10 +229,6 @@ export class AuthService {
     const normalizedEmail = email.toLowerCase().trim();
     const cleanReferralCode = normalizeReferralCode(referralCode);
 
-    if (!cleanReferralCode) {
-      throw ApiError.badRequest('Please enter a valid referral code.', 'REFERRAL_REQUIRED');
-    }
-
     let normalizedPhone: string | undefined;
     if (phone && phone.trim() !== '') {
       try {
@@ -242,13 +238,12 @@ export class AuthService {
       }
     }
 
-    // Resolve the referral relationship BEFORE creating any account. An
-    // account is never created first and linked later.
-    const referrer = await this.resolveEligibleReferrer(
-      cleanReferralCode,
-      normalizedEmail,
-      normalizedPhone
-    );
+    // Referral attribution is optional. When a code is supplied it is
+    // resolved BEFORE any account is created so an invalid code never leaves a
+    // partially attributed account behind.
+    const referrer = cleanReferralCode
+      ? await this.resolveEligibleReferrer(cleanReferralCode, normalizedEmail, normalizedPhone)
+      : null;
 
     // Duplicate account conflict checks
     const existingEmail = await userRepository.findByEmail(normalizedEmail);
@@ -279,9 +274,13 @@ export class AuthService {
         isPhoneVerified: false,
         isActive: true,
         referralCode: newReferralCode,
-        referredBy: new mongoose.Types.ObjectId(referrer._id),
-        referredAt: new Date(),
-        referralCodeUsed: normalizeReferralCode(referrer.referralCode || cleanReferralCode),
+        ...(referrer
+          ? {
+              referredBy: new mongoose.Types.ObjectId(referrer._id),
+              referredAt: new Date(),
+              referralCodeUsed: normalizeReferralCode(referrer.referralCode || cleanReferralCode)
+            }
+          : {}),
         registrationIp: ip
       });
     } catch (error: any) {
@@ -291,19 +290,21 @@ export class AuthService {
       throw error;
     }
 
-    await AuditLogModel.create({
-      action: 'REFERRAL_ATTRIBUTION',
-      adminId: referrer._id,
-      adminEmail: 'attribution@system.rouletteaccuracy.com',
-      targetUserId: user._id,
-      targetUserEmail: user.email,
-      reason: 'Customer permanently attributed to referrer via validated referral code',
-      details: {
-        referrerId: referrer._id.toString(),
-        referralCode: user.referralCodeUsed,
-        customerId: user._id.toString()
-      }
-    }).catch((error) => logger.error('Failed to log referral attribution audit', error));
+    if (referrer) {
+      await AuditLogModel.create({
+        action: 'REFERRAL_ATTRIBUTION',
+        adminId: referrer._id,
+        adminEmail: 'attribution@system.rouletteaccuracy.com',
+        targetUserId: user._id,
+        targetUserEmail: user.email,
+        reason: 'Customer permanently attributed to referrer via validated referral code',
+        details: {
+          referrerId: referrer._id.toString(),
+          referralCode: user.referralCodeUsed,
+          customerId: user._id.toString()
+        }
+      }).catch((error) => logger.error('Failed to log referral attribution audit', error));
+    }
 
     await this.logSecurityEvent({
       userId: user._id,
@@ -313,8 +314,8 @@ export class AuthService {
       ip,
       userAgent,
       metadata: {
-        referralApplied: true,
-        referrerId: referrer._id.toString(),
+        referralApplied: Boolean(referrer),
+        ...(referrer ? { referrerId: referrer._id.toString() } : {}),
         requiresVerification: false
       }
     });
