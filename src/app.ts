@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import helmet from 'helmet';
 import cors from 'cors';
+import compression from 'compression';
 import { env } from './config/env';
 import { apiRoutes } from './routes';
 import { paymentAliasRoutes } from './routes/paymentAlias.routes';
@@ -20,6 +21,13 @@ import { isOriginAllowed } from './utils/origin';
 export const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
+
+// Compress payloads at the function boundary. Vercel's edge terminates TLS and
+// serves the CDN, but the bytes a serverless function emits count toward Fast
+// Origin Transfer before edge compression. Gzip here keeps JSON/HTML payloads
+// small on the function -> CDN hop. Threshold skips tiny responses where the
+// header/CPU cost outweighs the saving.
+app.use(compression({ threshold: 1024, level: 6 }));
 
 // Validate payment configuration at startup without ever printing secrets.
 const paymentConfigIssues = validatePaymentEnvironment();

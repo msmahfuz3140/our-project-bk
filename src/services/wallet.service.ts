@@ -555,16 +555,32 @@ export class WalletService {
     const page = Math.max(1, options.transactionPage || 1);
     const limit = Math.min(100, Math.max(1, options.transactionLimit || 25));
 
-    const [policy, totalReferredUsers, commissions, transactions, totalTransactions, withdrawals] =
+    const [policy, totalReferredUsers, commissionStats, transactions, totalTransactions, withdrawals] =
       await Promise.all([
         CommissionPolicyModel.getActivePolicy(),
         UserModel.countDocuments({ referredBy: user._id, isDeleted: { $ne: true } }),
-        ReferralCommissionModel.find({
-          moderatorId: user._id,
-          status: { $in: ['CREDITED', 'APPROVED', 'ELIGIBLE'] }
-        })
-          .select('amountUsd status commissionType createdAt referredUserId')
-          .lean(),
+        // Aggregate in MongoDB instead of loading every commission document
+        // into the function. This keeps response time and memory flat as the
+        // commission ledger grows.
+        ReferralCommissionModel.aggregate([
+          {
+            $match: {
+              moderatorId: user._id,
+              status: { $in: ['CREDITED', 'APPROVED', 'ELIGIBLE'] }
+            }
+          },
+          {
+            $group: {
+              _id: null,
+              totalCommissionCents: {
+                $sum: {
+                  $round: [{ $multiply: [{ $ifNull: ['$amountUsd', 0] }, 100] }, 0]
+                }
+              },
+              referredUserIds: { $addToSet: '$referredUserId' }
+            }
+          }
+        ]),
         WalletTransactionModel.find({ userId: user._id })
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
@@ -574,13 +590,8 @@ export class WalletService {
         WithdrawalRequestModel.find({ userId: user._id }).sort({ createdAt: -1 }).limit(20).lean()
       ]);
 
-    const totalCommissionEarnedCents = commissions.reduce(
-      (sum, item) => sum + Math.round((item.amountUsd || 0) * 100),
-      0
-    );
-    const successfulReferrals = new Set(
-      commissions.map((item) => item.referredUserId?.toString()).filter(Boolean)
-    ).size;
+    const totalCommissionEarnedCents = Number(commissionStats[0]?.totalCommissionCents || 0);
+    const successfulReferrals = (commissionStats[0]?.referredUserIds || []).filter(Boolean).length;
 
     const commissionType =
       user.referralCommissionType ||

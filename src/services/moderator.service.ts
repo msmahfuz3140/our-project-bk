@@ -1293,24 +1293,37 @@ export class ModeratorService {
       UserModel.countDocuments({ referredBy: new mongoose.Types.ObjectId(moderatorUserId), isDeleted: false })
     ]);
 
-    const maskedUsers = await Promise.all(
-      users.map(async (u) => {
-        const hasSub = await SubscriptionModel.findOne({
-          userId: u._id,
+    // Resolve active subscriptions in ONE query instead of one lookup per
+    // referred user (avoids an N+1 pattern on this page).
+    const userIds = users.map((u) => u._id);
+    const activeSubscriptions = userIds.length
+      ? await SubscriptionModel.find({
+          userId: { $in: userIds },
           status: 'ACTIVE',
           endDate: { $gt: new Date() }
-        });
+        })
+          .select('userId planId')
+          .lean()
+      : [];
 
-        return {
-          id: u._id.toString(),
-          maskedName: u.name.length > 2 ? `${u.name[0]}***${u.name.slice(-1)}` : 'User',
-          maskedIdentifier: this.maskIdentifier(u.email || u.phone),
-          registeredAt: u.createdAt,
-          hasActiveSubscription: !!hasSub,
-          subscriptionPlan: hasSub ? hasSub.planId : undefined
-        };
-      })
-    );
+    const activeSubscriptionByUser = new Map<string, (typeof activeSubscriptions)[number]>();
+    for (const sub of activeSubscriptions) {
+      const key = String(sub.userId);
+      if (!activeSubscriptionByUser.has(key)) activeSubscriptionByUser.set(key, sub);
+    }
+
+    const maskedUsers = users.map((u) => {
+      const hasSub = activeSubscriptionByUser.get(String(u._id));
+
+      return {
+        id: u._id.toString(),
+        maskedName: u.name.length > 2 ? `${u.name[0]}***${u.name.slice(-1)}` : 'User',
+        maskedIdentifier: this.maskIdentifier(u.email || u.phone),
+        registeredAt: u.createdAt,
+        hasActiveSubscription: !!hasSub,
+        subscriptionPlan: hasSub ? hasSub.planId : undefined
+      };
+    });
 
     return {
       customers: maskedUsers,
